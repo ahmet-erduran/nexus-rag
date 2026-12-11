@@ -1,0 +1,15 @@
+*
+!backend/src
+!backend/migrations
+!backend/alembic.ini
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/README.md
+!eval/dataset
+**/__pycache__
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

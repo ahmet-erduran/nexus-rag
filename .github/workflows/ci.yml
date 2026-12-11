@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (offline)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+      # Without the "ml" extra: the offline suite needs neither PyTorch nor model weights.
+      - run: uv sync --frozen
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync mypy
+      - run: uv run --no-sync pytest --cov=nexus_rag --cov-report=term-missing:skip-covered
+
+  services:
+    name: Backend (PostgreSQL, Qdrant, Redis)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NEXUS_TEST_DATABASE_URL: postgresql+asyncpg://nexus:nexus-test@127.0.0.1:15432/nexus_test
+      NEXUS_TEST_QDRANT_URL: http://127.0.0.1:16333
+      NEXUS_TEST_REDIS_URL: redis://127.0.0.1:16379/0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+      - run: docker compose -f ../docker-compose.test.yml up -d --wait
+      - run: uv sync --frozen
+      - run: uv run --no-sync pytest
+      - name: Models and migrations agree
+        run: uv run --no-sync alembic check
+        env:
+          NEXUS_DATABASE_URL: ${{ env.NEXUS_TEST_DATABASE_URL }}
+      - if: failure()
+        run: docker compose -f ../docker-compose.test.yml logs --tail 100
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  images:
+    name: Docker images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check that local secrets stay out of Git
+        run: |
+          git check-ignore .env backend/.env.local frontend/.env.local example.pem
+          if git ls-files --cached --ignored --exclude-standard | grep -q .; then
+            echo "Remove ignored files from the index before releasing."
+            exit 1
+          fi
+      - run: python3 scripts/create_env.py
+      - run: docker compose config --quiet
+      - run: docker compose build
+      - name: Stack starts and answers
+        run: |
+          docker compose up -d --wait --wait-timeout 240
+          python3 scripts/smoke_test.py http://127.0.0.1:8080
+      - if: failure()
+        run: docker compose logs --tail 100

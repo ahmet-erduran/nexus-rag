@@ -1,0 +1,25 @@
+code,component,meaning,action
+E-1001,power,Supply voltage below minimum,Check the adapter and the cable
+E-1002,power,Supply voltage above maximum,Disconnect immediately and replace the adapter
+E-1007,power,Battery below ten percent,Replace the battery within one week
+E-1013,power,Battery temperature too high,Move the device out of the sun
+E-2001,network,No wireless signal,Move the device closer to the access point
+E-2004,network,Wrong network password,Enter the password again in the app
+E-2009,network,Clock not synchronised,Allow outgoing traffic on UDP port 123
+E-2015,network,Certificate rejected,Install firmware 5.0.0 or later
+E-2016,network,Address conflict on the local network,Assign a different fixed address
+E-3002,co2 sensor,Reading out of range,Ventilate and wait ten minutes
+E-3005,co2 sensor,Lamp intensity too low,Replace the sensor module
+E-3011,co2 sensor,Calibration overdue,Book a technician visit
+E-3102,dust sensor,Fan blocked,Clean the air inlet with a soft brush
+E-3105,dust sensor,Laser worn out,Replace the dust module
+E-3201,gas cell,Cell not detected,Insert the cell until it clicks
+E-3204,gas cell,Cell past its service life,Replace the cell and wait 12 hours
+E-4102,relay,Relay 1 does not close,Check the fuse F2 on the relay board
+E-4103,relay,Relay 2 does not close,Check the fuse F3 on the relay board
+E-4110,relay,Relay stuck in closed position,Replace the relay board
+E-5001,storage,Memory almost full,Restore the connection so that data is uploaded
+E-5003,storage,Memory defective,Return the device for repair
+E-6001,firmware,Update interrupted,Keep the device powered and start the update again
+E-6004,firmware,Image signature invalid,Download the image again from the support portal
+E-6010,firmware,Version older than installed,Choose a newer version

@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "eval/dataset/documents/data-retention.html"
+        ],
+        "createdAt": "2026-12-11T15:59:36.664Z",
+        "reason": "Synthetic retrieval-evaluation fixture, not UI; editing it changes the dataset fingerprint"
+      },
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "eval/dataset/documents/calibration-guide.html"
+        ],
+        "createdAt": "2026-12-11T15:59:36.798Z",
+        "reason": "Synthetic retrieval-evaluation fixture, not UI; editing it changes the dataset fingerprint"
+      }
+    ]
+  }
+}

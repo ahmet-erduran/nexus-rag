@@ -1,0 +1,40 @@
+server_tokens off;
+
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    # Slightly above NEXUS_MAX_UPLOAD_BYTES, so that the API reports the limit.
+    client_max_body_size ${MAX_UPLOAD_SIZE};
+
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    location /api/ {
+        # Using a variable makes nginx look the address up again. Otherwise it would keep the
+        # one from its own start, and fail once the API container is replaced.
+        resolver ${DNS_RESOLVER} valid=10s ipv6=off;
+        set $api ${API_URL};
+        proxy_pass $api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # Overwritten, not appended: a client cannot choose its own rate limit key.
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Answers are streamed, and a local model can think for minutes.
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+    location /assets/ {
+        # File names contain a content hash.
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    location / {
+        expires -1;
+        try_files $uri /index.html;
+    }
+}

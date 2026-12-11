@@ -1,0 +1,149 @@
+# Production-style deployment on one host. Run scripts/create_env.py first.
+name: nexus-rag
+
+x-backend: &backend
+  image: nexus-rag/backend:0.1.0
+  # Built once, by the migrate service.
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment: &backend-env
+    NEXUS_ENVIRONMENT: production
+    NEXUS_DATABASE_URL: postgresql+asyncpg://nexus:${POSTGRES_PASSWORD:?run scripts/create_env.py}@postgres:5432/nexus
+    NEXUS_QDRANT_URL: http://qdrant:6333
+    NEXUS_QDRANT_API_KEY: ${QDRANT_API_KEY:?run scripts/create_env.py}
+    NEXUS_REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/create_env.py}@redis:6379/0
+    NEXUS_JOB_BACKEND: celery
+    NEXUS_SECRET_KEY: ${NEXUS_SECRET_KEY:?run scripts/create_env.py}
+    NEXUS_ENCRYPTION_KEYS: ${NEXUS_ENCRYPTION_KEYS:?run scripts/create_env.py}
+    # nginx is the only way in, and it overwrites X-Real-IP.
+    NEXUS_TRUST_PROXY_HEADERS: "true"
+    NEXUS_COOKIE_SECURE: ${NEXUS_COOKIE_SECURE:-true}
+    NEXUS_ALLOW_REGISTRATION: ${NEXUS_ALLOW_REGISTRATION:-true}
+    NEXUS_MAX_UPLOAD_BYTES: ${NEXUS_MAX_UPLOAD_BYTES:-26214400}
+    NEXUS_MODEL_THREADS: ${NEXUS_MODEL_THREADS:-4}
+    NEXUS_LLM_PRIVATE_HOSTS: ${NEXUS_LLM_PRIVATE_HOSTS:-ollama:11434,host.docker.internal:11434}
+    NEXUS_LOG_LEVEL: ${NEXUS_LOG_LEVEL:-INFO}
+  volumes:
+    - uploads:/data
+    - models:/models
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  networks: [internal, outbound]
+
+services:
+  postgres:
+    image: postgres:17.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/create_env.py}
+      POSTGRES_DB: nexus
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [internal]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U nexus -d nexus]
+      interval: 5s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?run scripts/create_env.py}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes: [qdrant:/qdrant/storage]
+    networks: [internal]
+    healthcheck:
+      # The image has no curl.
+      test: [CMD-SHELL, "bash -c ':> /dev/tcp/127.0.0.1/6333'"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:8.2-alpine
+    restart: unless-stopped
+    # Queued jobs must survive a restart, so nothing is ever evicted.
+    command: [redis-server, --requirepass, "${REDIS_PASSWORD:?run scripts/create_env.py}", --appendonly, "yes", --maxmemory-policy, noeviction]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes: [redis:/data]
+    networks: [internal]
+    healthcheck:
+      test: [CMD-SHELL, redis-cli ping | grep -q PONG]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: "no"
+    command: [alembic, upgrade, head]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      NEXUS_PRELOAD_MODELS: "true"
+    depends_on: &ready
+      migrate: { condition: service_completed_successfully }
+      qdrant: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    <<: *backend
+    command: [celery, -A, nexus_rag.worker.celery_app, worker, --loglevel=INFO, "--concurrency=${NEXUS_WORKER_CONCURRENCY:-1}"]
+    depends_on: *ready
+    stop_grace_period: 60s
+
+  web:
+    image: nexus-rag/web:0.1.0
+    build: frontend
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["${NEXUS_BIND:-127.0.0.1}:${NEXUS_PORT:-8080}:8080"]
+    environment:
+      MAX_UPLOAD_SIZE: ${NEXUS_MAX_UPLOAD_PROXY:-26m}
+    networks: [internal, outbound]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, --spider, "http://127.0.0.1:8080/"]
+      interval: 10s
+
+  # Optional local language model: docker compose --profile ollama up -d
+  ollama:
+    image: ollama/ollama:0.40.21
+    profiles: [ollama]
+    restart: unless-stopped
+    volumes: [ollama:/root/.ollama]
+    networks: [internal, outbound]
+
+networks:
+  # Databases have no route to the internet.
+  internal: { internal: true }
+  outbound: {}
+
+volumes:
+  postgres:
+  qdrant:
+  redis:
+  uploads:
+  models:
+  ollama:

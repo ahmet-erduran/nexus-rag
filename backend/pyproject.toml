@@ -1,0 +1,125 @@
+[project]
+name = "nexus-rag"
+version = "0.1.0"
+description = "Self-hostable, source-grounded Retrieval-Augmented Generation platform"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+dependencies = [
+    "fastapi==0.167.0",
+    "uvicorn[standard]==0.56.0",
+    "pydantic[email]==2.14.4",
+    "pydantic-settings==2.16.4",
+    "python-multipart==0.0.34",
+    "sqlalchemy[asyncio]==2.1.10",
+    "asyncpg==0.32.0",
+    "aiosqlite==0.22.1",
+    "alembic==1.20.1",
+    "qdrant-client==1.20.0",
+    "redis==8.2.0",
+    "celery==5.7.0",
+    "pypdf==7.3.1",
+    "python-docx==1.2.0",
+    "beautifulsoup4==4.15.0",
+    "lxml==6.2.1",
+    "markdown-it-py==4.3.0",
+    "snowballstemmer==3.2.1",
+    "structlog==26.1.0",
+    "argon2-cffi==25.1.0",
+    "pyjwt==2.15.1",
+    "cryptography==51.0.1",
+    "httpx==0.29.0",
+    "openai==3.66.0",
+    "anthropic==2.20.0",
+]
+
+[project.optional-dependencies]
+# Real embedding / reranking models. Kept optional so the offline test suite
+# and CI lint jobs do not need to download PyTorch.
+ml = [
+    "sentence-transformers==6.3.0",
+    "transformers==5.27.0",
+    "torch==2.15.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
+    "reportlab==5.1.3",
+    "ruff==0.17.7",
+    "mypy==2.4.1",
+]
+
+[project.scripts]
+nexus-eval = "nexus_rag.evaluation.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nexus_rag"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+# Print all stacks and stop instead of hanging.
+faulthandler_timeout = 300
+faulthandler_exit_on_timeout = true
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "services: needs real PostgreSQL, Qdrant and Redis (NEXUS_TEST_* env vars)",
+    "models: needs downloaded Sentence Transformers weights (NEXUS_TEST_MODELS=1)",
+]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF", "SIM", "PT"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.File", "fastapi.Form", "fastapi.Body", "fastapi.Header"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests"]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "sentence_transformers.*", "torch.*", "docx.*", "snowballstemmer.*", "reportlab.*"]
+ignore_missing_imports = true
+follow_untyped_imports = true
+
+[[tool.mypy.overrides]]
+module = ["tests.files"]
+# reportlab is untyped.
+disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+module = ["nexus_rag.worker.*"]
+# Celery ships no type information for its decorators.
+disallow_untyped_calls = false
+disallow_untyped_decorators = false
+
+[tool.coverage.run]
+# SQLAlchemy runs async database code in greenlets.
+concurrency = ["greenlet", "thread"]

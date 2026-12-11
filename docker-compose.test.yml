@@ -1,0 +1,22 @@
+# Throwaway services for `pytest -m services`. No volumes, non-default ports.
+name: nexus-rag-test
+services:
+  postgres:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus-test
+      POSTGRES_DB: nexus_test
+    ports: ["127.0.0.1:15432:5432"]
+    tmpfs: ["/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    ports: ["127.0.0.1:16333:6333"]
+  redis:
+    image: redis:8.2-alpine
+    ports: ["127.0.0.1:16379:6379"]

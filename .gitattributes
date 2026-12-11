@@ -1,0 +1,2 @@
+# Same line endings on every system. Otherwise Prettier fails on Windows clones.
+* text=auto eol=lf
